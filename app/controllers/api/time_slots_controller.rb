@@ -1,7 +1,13 @@
 module Api
   class TimeSlotsController < BaseController
+    include AdminAuthorization
     before_action :set_time_slot, only: [:show, :update, :destroy, :book]
     rescue_from ActionController::ParameterMissing, with: :parameter_missing
+  
+    # Override admin_required? to only require admin for create action
+    def admin_required?
+      action_name == 'create' || action_name == 'generate_slots'
+    end
   
     def index
       time_slots = TimeSlot.all.order(time: :asc)
@@ -36,21 +42,26 @@ module Api
 
     # Generate time slots for current date and next 4 days
     def generate_slots
-      start_date = Date.today
-      end_date = start_date + 4.days
-      start_hour = 9 # 9 AM
-      end_hour = 17  # 5 PM
+      # Set time range in IST
+      start_date = Date.current.in_time_zone('Asia/Kolkata')
+      end_date = start_date + 90.days
+      start_hour = 9 # 9 AM IST
+      end_hour = 17  # 5 PM IST
       interval = 1.hour
 
       all_created_slots = []
       
-      (start_date..end_date).each do |date|
-        base_time = Time.zone.parse(date.to_s).beginning_of_day
+      Rails.logger.info "Generating slots from #{start_date.strftime('%Y-%m-%d')} to #{end_date.strftime('%Y-%m-%d')}"
+      Rails.logger.info "Time range: #{start_hour}:00 to #{end_hour}:00 IST"
+      
+      (start_date.to_date..end_date.to_date).each do |date|
+        # Convert to IST time zone
+        base_time = date.in_time_zone('Asia/Kolkata').beginning_of_day
         start_time = base_time + start_hour.hours
         end_time = base_time + end_hour.hours
 
         # Skip if date is in the past
-        next if end_time < Time.current
+        next if end_time < Time.current.in_time_zone('Asia/Kolkata')
 
         existing_slots = TimeSlot.where(
           :time.gte => start_time,
@@ -72,16 +83,27 @@ module Api
       end
 
       # Group slots by date for better response structure
-      slots_by_date = all_created_slots.group_by { |slot| slot.time.to_date }
+      slots_by_date = all_created_slots.group_by { |slot| slot.time.in_time_zone('Asia/Kolkata').to_date }
       
       render json: {
-        message: "Time slots generated successfully for next 5 days",
+        message: "Time slots generated successfully for next 90 days",
         data: {
           total_slots_created: all_created_slots.length,
           dates: slots_by_date.map do |date, slots|
             {
-              date: date,
-              slots: slots.map { |slot| time_slot_response(slot) }
+              date: date.strftime("%Y-%m-%d"),
+              slots: slots.map { |slot| 
+                ist_time = slot.time.in_time_zone('Asia/Kolkata')
+                {
+                  id: slot.id.to_s,
+                  time: ist_time,
+                  formatted_time: ist_time.strftime("%H:%M"),
+                  date: ist_time.strftime("%Y-%m-%d"),
+                  booked: slot.booked,
+                  created_at: slot.created_at,
+                  updated_at: slot.updated_at
+                }
+              }
             }
           end
         }
@@ -128,12 +150,23 @@ module Api
     def available
       begin
         date = Date.parse(params[:date])
-        start_time = date.beginning_of_day
-        end_time = date.end_of_day
+        # Convert all times to IST
+        start_time = date.beginning_of_day.in_time_zone('Asia/Kolkata')
+        end_time = date.end_of_day.in_time_zone('Asia/Kolkata')
+        current_time = Time.current.in_time_zone('Asia/Kolkata')
 
-        # Get all time slots for the date, not just available ones
+        # Log the current time and date parameters
+        Rails.logger.info "Current time (IST): #{current_time.strftime('%Y-%m-%d %H:%M:%S')}"
+        Rails.logger.info "Requested date: #{date.strftime('%Y-%m-%d')}"
+        Rails.logger.info "Time range (IST): #{start_time.strftime('%Y-%m-%d %H:%M:%S')} to #{end_time.strftime('%Y-%m-%d %H:%M:%S')}"
+
+        # Get all time slots for the date that are after current time
         time_slots = TimeSlot.where(:time.gte => start_time, :time.lte => end_time)
+                           .where(:time.gt => current_time)
                            .order(time: :asc)
+
+        # Log the number of slots found
+        Rails.logger.info "Found #{time_slots.count} time slots after current time"
 
         render json: {
           message: "Time slots retrieved successfully",
@@ -144,9 +177,9 @@ module Api
             booked_slots: time_slots.where(booked: true).count,
             slots: time_slots.map { |slot| {
               id: slot.id.to_s,
-              time: slot.time,
-              formatted_time: slot.time.strftime("%H:%M"),
-              date: slot.time.strftime("%Y-%m-%d"),
+              time: slot.time.in_time_zone('Asia/Kolkata'),
+              formatted_time: slot.time.in_time_zone('Asia/Kolkata').strftime("%H:%M"),
+              date: slot.time.in_time_zone('Asia/Kolkata').strftime("%Y-%m-%d"),
               booked: slot.booked,
               available: !slot.booked,
               booking: slot.booking.present? ? {
@@ -163,6 +196,7 @@ module Api
           }
         }
       rescue Date::Error
+        Rails.logger.error "Invalid date format received: #{params[:date]}"
         render json: {
           message: "Error",
           errors: ["Invalid date format. Please use YYYY-MM-DD"]

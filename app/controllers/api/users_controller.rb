@@ -1,74 +1,86 @@
 module Api
   class UsersController < BaseController
+    include AdminAuthorization
     skip_before_action :authenticate_request!, only: [:create]
     before_action :set_user, only: [:show, :update, :destroy]
+  
+    # Override admin_required? to only require admin for index action
+    def admin_required?
+      action_name == 'index'
+    end
   
     def index
       users = User.all
       render json: {
         message: "Users retrieved successfully",
-        data: users
+        data: users.map { |user| user_response(user) }
       }
     end
   
     def show
-      render json: {
-        message: "User retrieved successfully",
-        data: @user.as_json
-      }
-    end
-  
-    def create
-      begin
-        user = User.new(user_params)
-        
-        if user.save
-          token = user.generate_jwt
-          render json: {
-            message: "User registered successfully",
-            data: {
-              token: token,
-              user: user.as_json.merge(
-                password_set: true,
-                password_length: user_params[:password]&.length
-              )
-            }
-          }, status: :created
-        else
-          render json: {
-            message: "Error registering user",
-            errors: user.errors.full_messages
-          }, status: :unprocessable_entity
-        end
-      rescue => e
-        Rails.logger.error("Registration error: #{e.message}")
+      if @user == current_user || current_user&.admin?
         render json: {
-          message: "Error during registration",
-          errors: ["An unexpected error occurred"]
-        }, status: :internal_server_error
-      end
-    end
-  
-    def update
-      if @user.update(user_params)
-        render json: {
-          message: "User updated successfully",
-          data: @user.as_json
+          message: "User retrieved successfully",
+          data: user_response(@user)
         }
       else
         render json: {
-          message: "Error updating user",
-          errors: @user.errors.full_messages
+          message: "Unauthorized",
+          errors: ["You are not authorized to view this user"]
+        }, status: :unauthorized
+      end
+    end
+  
+    def create
+      user = User.new(user_params)
+      
+      if user.save
+        render json: {
+          message: "User Registered successfully",
+          data: user_response(user)
+        }, status: :created
+      else
+        render json: {
+          message: "Error Registering user",
+          errors: user.errors.full_messages
         }, status: :unprocessable_entity
       end
     end
   
+    def update
+      if @user == current_user || current_user&.admin?
+        if @user.update(user_params)
+          render json: {
+            message: "User updated successfully",
+            data: user_response(@user)
+          }
+        else
+          render json: {
+            message: "Error updating user",
+            errors: @user.errors.full_messages
+          }, status: :unprocessable_entity
+        end
+      else
+        render json: {
+          message: "Unauthorized",
+          errors: ["You are not authorized to update this user"]
+        }, status: :unauthorized
+      end
+    end
+  
     def destroy
-      @user.destroy
-      render json: {
-        message: "User deleted successfully",
-        data: nil
-      }
+      if @user == current_user || current_user&.admin?
+        @user.destroy
+        render json: {
+          message: "User deleted successfully",
+          data: nil
+        }
+      else
+        render json: {
+          message: "Unauthorized",
+          errors: ["You are not authorized to delete this user"]
+        }, status: :unauthorized
+      end
     end
   
     private
@@ -83,7 +95,18 @@ module Api
     end
   
     def user_params
-      params.require(:user).permit(:name, :email, :password, :password_confirmation)
+      params.require(:user).permit(:name, :email, :password, :role)
+    end
+
+    def user_response(user)
+      {
+        id: user.id.to_s,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        created_at: user.created_at,
+        updated_at: user.updated_at
+      }
     end
   end
 end 

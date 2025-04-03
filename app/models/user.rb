@@ -6,36 +6,34 @@ class User
   field :name, type: String
   field :email, type: String
   field :password_digest, type: String
+  field :role, type: String, default: 'user'
 
   has_many :time_slots
-  has_many :bookings
+  has_many :bookings, dependent: :destroy
 
   # Add secure password functionality
   has_secure_password
 
   # Validations
-  validates :name, :email, presence: true
-  validates :email, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
-  validates :password, presence: true, length: { minimum: 6 }, on: :create
+  validates :name, presence: true
+  validates :email, presence: true, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
+  validates :password, presence: true, length: { minimum: 6 }, if: :password_required?
+  validates :role, inclusion: { in: %w[user admin] }
 
   # Callbacks
   before_save :downcase_email
 
   # Generate JWT token for user
   def generate_jwt
-    begin
-      payload = {
-        user_id: self.id.to_s,
-        email: self.email,
-        exp: 24.hours.from_now.to_i
-      }
-      
-      JWT.encode(payload, JWT_CONFIG.secret_key, 'HS256')
-    rescue => e
-      Rails.logger.error("JWT Generation Error: #{e.message}")
-      Rails.logger.error("JWT Generation Error Backtrace: #{e.backtrace.join("\n")}")
-      raise e
-    end
+    JWT.encode(
+      {
+        user_id: id.to_s,
+        exp: 24.hours.from_now.to_i,
+        role: role
+      },
+      JWT_CONFIG.secret_key,
+      'HS256'
+    )
   end
 
   # Class method to find user by token
@@ -66,9 +64,18 @@ class User
       id: self.id.to_s,
       name: self.name,
       email: self.email,
+      role: self.role,
       created_at: self.created_at,
       updated_at: self.updated_at
     }
+  end
+
+  def admin?
+    role == 'admin'
+  end
+
+  def user?
+    role == 'user'
   end
 
   private
@@ -76,5 +83,9 @@ class User
   # Ensure email is always downcased before saving
   def downcase_email
     self.email = email.downcase if email.present?
+  end
+
+  def password_required?
+    new_record? || password.present?
   end
 end

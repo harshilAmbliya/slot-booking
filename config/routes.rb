@@ -5,66 +5,10 @@ Rails.application.routes.draw do
   # Can be used by load balancers and uptime monitors to verify that the app is live.
   get "up" => "rails/health#show", as: :rails_health_check
 
-  # Defines the root path route ("/")
-  # root "posts#index"
-
-  # Root route (dashboard or home page)
-  # root "dashboard#index"
-
-  # # Authentication routes
-  # get "login" => "sessions#new", as: :login
-  # post "login" => "sessions#create"
-  # delete "logout" => "sessions#destroy", as: :logout
-  # get "signup" => "registrations#new", as: :signup
-  # post "signup" => "registrations#create"
-
-  # # User management
-  # resources :users do
-  #   member do
-  #     put :activate                    # Activate user account
-  #     put :deactivate                  # Deactivate user account
-  #     get :profile                     # User profile
-  #     patch :update_profile            # Update profile
-  #   end
-    
-  #   collection do
-  #     get :search                      # Search users
-  #     post :bulk_create                # Bulk create users
-  #     delete :bulk_delete              # Bulk delete users
-  #   end
-
-  #   # Nested resources
-  #   resources :time_slots, shallow: true do
-  #     member do
-  #       post :book
-  #       post :cancel
-  #       post :reschedule
-  #     end
-
-  #     collection do
-  #       get :available                 # Get available time slots
-  #       get :booked                    # Get booked time slots
-  #     end
-  #   end
-  # end
-
-  # # Admin namespace
-  # namespace :admin do
-  #   get "dashboard" => "dashboard#index", as: :dashboard
-  #   resources :users do
-  #     collection do
-  #       get :inactive                  # List inactive users
-  #       get :blocked                   # List blocked users
-  #     end
-  #   end
-  #   resources :time_slots
-  #   resources :settings
-  # end
-
   # API routes
   namespace :api do
     # Auth routes
-    post 'auth/register' => 'auth#register'
+    post 'auth/register' => 'users#create'
     post 'auth/login' => 'auth#login'
 
     # User routes
@@ -78,6 +22,7 @@ Rails.application.routes.draw do
     resources :time_slots, only: [:index, :create] do
       collection do
         get 'available' => 'time_slots#available'
+        post 'generate_slots' => 'time_slots#generate_slots'
       end
       member do
         post 'book' => 'bookings#create'
