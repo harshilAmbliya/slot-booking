@@ -12,7 +12,7 @@ gem "puma", ">= 5.0"
 # Authentication gems
 gem 'bcrypt', '~> 3.1.7'  # For password hashing
 gem 'jwt', '~> 2.7'  # For JSON Web Tokens
-gem 'dotenv-rails', '~> 2.8'  # For environment variables
+gem 'dotenv-rails', '~> 3.1'  # For environment variables
 
 # Windows does not include zoneinfo files, so bundle the tzinfo-data gem
 gem "tzinfo-data", platforms: %i[ windows jruby ]
